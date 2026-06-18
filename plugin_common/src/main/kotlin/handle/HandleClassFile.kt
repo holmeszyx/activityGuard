@@ -1,16 +1,15 @@
 package com.kotlin.handle
 
 import com.kotlin.asm.AsmReMapper
-import com.kotlin.asm.ClassNameClassVisitor
 import com.kotlin.asm.MyClassRemapper
 import com.kotlin.model.ActivityGuardExtension
-import com.kotlin.model.ObfuscatorMapping
 import org.gradle.api.file.Directory
 import org.gradle.api.file.RegularFile
 import org.objectweb.asm.ClassReader
 import org.objectweb.asm.ClassWriter
-import org.objectweb.asm.Opcodes
+import util.inRegex
 import util.ObfuscatorUtil
+import util.toPatterns
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -35,6 +34,10 @@ class HandleClassFile(
 
     private val jarPaths = mutableSetOf<String>()
 
+    private val whitePatterns by lazy {
+        actGuard.whiteClassList.toPatterns()
+    }
+
     private lateinit var obfuscatorUtil:ObfuscatorUtil
     /**
      * 修改class文件
@@ -43,6 +46,7 @@ class HandleClassFile(
         println("----------" + outputFile.absolutePath)
         obfuscatorUtil = obfuscator
         obfuscatorUtil.initMap(classMapping)
+        appendWorkerClassMapping()
         val jarOutputStream = JarOutputStream(
             BufferedOutputStream(
                 FileOutputStream(
@@ -62,6 +66,22 @@ class HandleClassFile(
         jarOutputStream.close()
 
 
+    }
+
+    private fun appendWorkerClassMapping() {
+        val workerClassScanner = WorkerClassScanner(
+            allJars.map { it.asFile },
+            allDirectories.map { it.asFile }
+        )
+        workerClassScanner.findWorkerClasses().forEach { className ->
+            if (classMapping.containsKey(className)
+                || WorkerClassScanner.isOfficialPackage(className)
+                || inRegex(whitePatterns, className)
+            ) {
+                return@forEach
+            }
+            classMapping[className] = obfuscatorUtil.getObfuscatedClassName(className)
+        }
     }
 
     private fun JarOutputStream.writeEntity(name: String, inputStream: InputStream) {

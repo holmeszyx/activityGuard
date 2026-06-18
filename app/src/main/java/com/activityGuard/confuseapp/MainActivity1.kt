@@ -33,6 +33,10 @@ class MainActivity1 : AppCompatActivity() {
         binding.item2 = "bbbbb"
         println("view -----2 " + binding.root.tag)
 
+        binding.nameView2.setOnClickListener {
+            startActivity(Intent(this, MainActivity::class.java))
+        }
+
         val playView = findViewById<PlayView>(R.id.playView)
         playView.setColor("9999")
         println("view -----3 " + playView.toString() +TestClass())

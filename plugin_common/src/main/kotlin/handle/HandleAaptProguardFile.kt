@@ -32,6 +32,8 @@ class HandleAaptProguardFile(
 
     private lateinit var mappingFile: File
 
+    private val aaptClassNames = linkedSetOf<String>()
+
     private var useClassMapping: Map<String, String> = mapOf()
 
     fun getClassMapping(): Pair<LinkedHashMap<String, ClassInfo>, LinkedHashMap<String, String>> {
@@ -59,6 +61,7 @@ class HandleAaptProguardFile(
             val matchResult = classRegex.find(line)
             if (matchResult != null) {
                 val className = matchResult.groupValues[1]
+                aaptClassNames.add(className)
                 val obfuscatorClassName = obfuscatorClassName(className, classMapping)
                 if (obfuscatorClassName != className) {
                     classMapping[className] = ClassInfo(obfuscatorClassName, false)
@@ -137,18 +140,27 @@ class HandleAaptProguardFile(
         //使用的映射
         useClassMapping =
             classMapping.filter { it.value.isUse }.mapValues { it.value.obfuscatorClassName }
+        val preservedClassMapping = classMapping
+            .filterKeys { !aaptClassNames.contains(it) }
+            .mapValues { it.value.obfuscatorClassName }
+        val saveClassMapping = LinkedHashMap<String, String>().apply {
+            putAll(preservedClassMapping)
+            putAll(useClassMapping)
+        }
         //修改proguardFile文件
         replaceProguardFile(proguardFile.absolutePath, useClassMapping)
         //保存混淆后的类名文件
-        saveClassMappingFile(outFile.absolutePath, useClassMapping, dirMapping)
-        saveClassMappingFile(mappingFile.absolutePath, useClassMapping, dirMapping)
+        saveClassMappingFile(outFile.absolutePath, saveClassMapping, dirMapping)
+        saveClassMappingFile(mappingFile.absolutePath, saveClassMapping, dirMapping)
         //保存未使用的类名
         saveClassMappingFile(
             createDirAndFile(
                 outFile.parentFile.absolutePath,
                 "unused.txt"
             ).also { it.createNewFile() }.absolutePath,
-            classMapping.filter { !it.value.isUse }.mapValues { it.value.obfuscatorClassName },
+            classMapping
+                .filter { aaptClassNames.contains(it.key) && !it.value.isUse }
+                .mapValues { it.value.obfuscatorClassName },
             mapOf()
         )
     }

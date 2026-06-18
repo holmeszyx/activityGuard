@@ -80,6 +80,13 @@ class AsmReMapper(
         if (obfName != null) {
             return obfName
         }
+        if (name.contains(".")) {
+            val slashName = name.replace(".", "/")
+            val slashObfName = classMapping[slashName]
+            if (slashObfName != null) {
+                return slashObfName.replace("/", ".")
+            }
+        }
         //在白名单
         if (inRegex(whitePatterns, name)) {
             return name

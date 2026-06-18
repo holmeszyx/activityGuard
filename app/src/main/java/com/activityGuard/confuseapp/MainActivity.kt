@@ -12,12 +12,17 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
 import com.activityGuard.confuseapp.ui.theme.ConfuseAppTheme
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        testingWorkers()
+
         setContent {
             ConfuseAppTheme {
                 Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
@@ -28,6 +33,23 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private fun testingWorkers() {
+        val request = OneTimeWorkRequestBuilder<TestWorker>().build()
+        WorkManager.getInstance(applicationContext).enqueueUniqueWork(
+            "activity_guard_test_worker",
+            ExistingWorkPolicy.REPLACE,
+            request
+        )
+
+        val request2 = OneTimeWorkRequestBuilder<TestWorker2>().build()
+        WorkManager.getInstance(applicationContext).enqueueUniqueWork(
+            "activity_guard_test_worker2",
+            ExistingWorkPolicy.REPLACE,
+            request2
+        )
+
     }
 }
 
