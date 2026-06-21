@@ -16,6 +16,7 @@
 local.properties
 /plugin/build/
 /repo/
+repo
 /plugin_agp_v86/build/
 /plugin_agp_v74/build/
 /plugin_agp_v87/build/
