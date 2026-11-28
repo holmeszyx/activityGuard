@@ -2,10 +2,10 @@ package com.kotlin
 
 import com.android.build.api.artifact.ArtifactTransformationRequest
 import com.android.build.api.artifact.ScopedArtifact
-import com.android.build.api.artifact.impl.ArtifactsImpl
 import com.android.build.api.artifact.impl.InAndOutDirectoryOperationRequestImpl
-import com.android.build.api.component.analytics.AnalyticsEnabledArtifacts
+import com.android.build.api.artifact.impl.InAndOutFileOperationRequestImpl
 import com.android.build.api.component.analytics.AnalyticsEnabledInAndOutDirectoryOperationRequest
+import com.android.build.api.component.analytics.AnalyticsEnabledInAndOutFileOperationRequest
 import com.android.build.api.variant.ApplicationAndroidComponentsExtension
 import com.android.build.api.variant.ScopedArtifacts
 import com.android.build.gradle.AppPlugin
@@ -44,26 +44,62 @@ class ActivityGuardPlugin87 {
                     println("activityGuard:Not executed, please open isMinifyEnabled ")
                     return@onVariants
                 }
-                val artifacts = if (variant.artifacts is AnalyticsEnabledArtifacts) {
-                    (variant.artifacts as AnalyticsEnabledArtifacts).delegate as ArtifactsImpl
-                } else {
-                    variant.artifacts as ArtifactsImpl
-                }
                 println("activityGuard: start executed...")
                 val variantName = variant.name.capitalized()
-                //bundle 资源
+                //bundle 资源与 aapt proguard 规则通过 AGP toTransform 串联独立输入/输出，
+                //避免原地覆写上游产物导致二次执行 assembleRelease 时任务被误判 UP-TO-DATE
                 val bundleTask =
                     project.tasks.register<ActivityGuardBundleTask>("activityGuard${variantName}BundleTask")
+
+                val rawBundleResRequest = variant.artifacts.use(bundleTask)
+                    .wiredWithFiles(
+                        ActivityGuardBundleTask::bundleResFiles,
+                        ActivityGuardBundleTask::outputBundleResFile
+                    )
+                val bundleResRequest = if (rawBundleResRequest is AnalyticsEnabledInAndOutFileOperationRequest) {
+                    rawBundleResRequest.delegate as InAndOutFileOperationRequestImpl<*>
+                } else {
+                    rawBundleResRequest as InAndOutFileOperationRequestImpl<*>
+                }
+                invokeOverloadedMethod(
+                    bundleResRequest,
+                    "toTransform",
+                    parameterTypes = listOf("ArtifactTypeT"),
+                    InternalArtifactType.LINKED_RESOURCES_FOR_BUNDLE_PROTO_FORMAT
+                )
+
+                val rawAaptProguardRequest = variant.artifacts.use(bundleTask)
+                    .wiredWithFiles(
+                        ActivityGuardBundleTask::aaptProguardFile,
+                        ActivityGuardBundleTask::outputAaptProguardFile
+                    )
+                val aaptProguardRequest = if (rawAaptProguardRequest is AnalyticsEnabledInAndOutFileOperationRequest) {
+                    rawAaptProguardRequest.delegate as InAndOutFileOperationRequestImpl<*>
+                } else {
+                    rawAaptProguardRequest as InAndOutFileOperationRequestImpl<*>
+                }
+                invokeOverloadedMethod(
+                    aaptProguardRequest,
+                    "toTransform",
+                    parameterTypes = listOf("ArtifactTypeT"),
+                    InternalArtifactType.AAPT_PROGUARD_FILE
+                )
+
                 bundleTask.configure {
-                    it.bundleResFiles.set(artifacts.get(InternalArtifactType.LINKED_RESOURCES_FOR_BUNDLE_PROTO_FORMAT))
-                    it.aaptProguardFile.set(artifacts.get(InternalArtifactType.AAPT_PROGUARD_FILE))
                     project.layout.buildDirectory.file(
                         "intermediates/activityGuardBundleResTask/" +
                                 "${variantName}/mapping.txt"
                     ).also { file ->
                         it.outputFile.set(file)
                     }
-
+                    it.mappingInputFiles.from(
+                        project.files(project.layout.projectDirectory.file("mapping.txt"))
+                            .filter { file -> file.exists() }
+                    )
+                    it.whiteClassList.set(project.provider { actGuard.whiteClassList.toSet() })
+                    it.changePackageList.set(project.provider { actGuard.changePackageList.toSet() })
+                    it.classNameCharPool.set(project.provider { actGuard.classNameCharPool })
+                    it.dirNameCharPool.set(project.provider { actGuard.dirNameCharPool })
                 }
                 //apk 资源
                 // AGP 8.7+ 开启 isShrinkResources 时，LinkApplicationAndroidResourcesTask 不再输出
@@ -131,6 +167,11 @@ class ActivityGuardPlugin87 {
                             fileToClassMappingMap(out.asFile, true)
                         }
                     })
+                    it.whiteClassList.set(project.provider { actGuard.whiteClassList.toSet() })
+                    it.otherClassList.set(project.provider { actGuard.otherClassList.toSet() })
+                    it.changePackageList.set(project.provider { actGuard.changePackageList.toSet() })
+                    it.classNameCharPool.set(project.provider { actGuard.classNameCharPool })
+                    it.dirNameCharPool.set(project.provider { actGuard.dirNameCharPool })
                 }
 
             }

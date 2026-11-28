@@ -18,7 +18,8 @@ class HandleAaptProguardFile(
     private val project: Project,
     private val proguardFile: File,
     private val dirFile: File,
-    private val actGuard: ActivityGuardExtension
+    private val actGuard: ActivityGuardExtension,
+    private val outputProguardFile: File = proguardFile
 ) {
 
     private val obfuscatorUtil by lazy {
@@ -145,7 +146,7 @@ class HandleAaptProguardFile(
             putAll(useClassMapping)
         }
         //修改proguardFile文件
-        replaceProguardFile(proguardFile.absolutePath, useClassMapping)
+        replaceProguardFile(proguardFile, outputProguardFile, useClassMapping)
         //保存混淆后的类名文件
         saveClassMappingFile(outFile.absolutePath, saveClassMapping, dirMapping)
         saveClassMappingFile(mappingFile.absolutePath, saveClassMapping, dirMapping)
@@ -165,12 +166,16 @@ class HandleAaptProguardFile(
     /**
      * 修改proguardFile文件
      */
-    private fun replaceProguardFile(filePath: String, mapping: Map<String, String>) {
-        val file = File(filePath)
-        var content = file.readText()
+    private fun replaceProguardFile(
+        inputFile: File,
+        outputFile: File,
+        mapping: Map<String, String>
+    ) {
+        var content = inputFile.readText()
         for ((oldText, newText) in mapping) {
             content = content.replace(" $oldText ", " $newText ")
         }
-        file.writeText(content)
+        outputFile.parentFile?.mkdirs()
+        outputFile.writeText(content)
     }
 }

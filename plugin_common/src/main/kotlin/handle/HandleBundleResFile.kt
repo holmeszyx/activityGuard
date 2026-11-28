@@ -17,27 +17,33 @@ import kotlin.io.path.Path
  */
 class HandleBundleResFile(
     private val bundleResFile: File,
-    private val dirFile: File
+    private val dirFile: File,
+    private val outputBundleResFile: File = bundleResFile
 ) {
 
 
     fun obfuscatorRes(classMapping: LinkedHashMap<String, ClassInfo>) {
-        obfuscatorRes(bundleResFile, classMapping)
+        obfuscatorRes(bundleResFile, outputBundleResFile, classMapping)
     }
 
     /**
      * 修改layout和AndroidManifest
      */
-    private fun obfuscatorRes(bundleResFile: File, classMapping: Map<String, ClassInfo>) {
+    private fun obfuscatorRes(
+        bundleResFile: File,
+        targetBundleResFile: File,
+        classMapping: Map<String, ClassInfo>
+    ) {
         val outFile = dirFile
         val dirName = outFile.absolutePath + "/bundleRes"
         File(dirName).also {
             if (it.exists()) {
-                it.delete()
+                it.deleteRecursively()
             }
         }
         val bundleZip = ZipFile(bundleResFile)
         bundleZip.entries().asSequence().forEach { zipEntry ->
+            if (zipEntry.isDirectory) return@forEach
             val path = zipEntry.name
             when {
                 path == "resources.pb" -> {
@@ -47,7 +53,7 @@ class HandleBundleResFile(
                     }
                 }
 
-                path.startsWith("res/layout") -> {
+                path.startsWith("res/layout") && path.endsWith(".xml") -> {
                     val xmlNode = changeLayoutXmlName(bundleZip, path.toString(), classMapping)
                     createDirAndFile(dirName, path.toString()).outputStream()
                         .use { xmlNode.writeTo(it) }
@@ -84,7 +90,10 @@ class HandleBundleResFile(
         //保存并修改bundleResFiles
         val bundledRes =
             File(outFile.absolutePath, "bundled-res.aab").also {
-                it.createNewFile()
+                if (it.exists()) {
+                    it.delete()
+                }
+                it.parentFile?.mkdirs()
             }
         JarFlinger(
             bundledRes.toPath(),
@@ -94,7 +103,8 @@ class HandleBundleResFile(
                 Path(dirName)
             )
         }
-        bundledRes.copyTo(bundleResFile, true)
+        targetBundleResFile.parentFile?.mkdirs()
+        bundledRes.copyTo(targetBundleResFile, true)
 
     }
 

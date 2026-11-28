@@ -8,8 +8,11 @@ import org.gradle.api.file.RegularFile
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.ListProperty
 import org.gradle.api.provider.MapProperty
+import org.gradle.api.provider.Property
+import org.gradle.api.provider.SetProperty
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputFiles
+import org.gradle.api.tasks.Optional
 import org.gradle.api.tasks.OutputFile
 import org.gradle.api.tasks.TaskAction
 import util.ObfuscatorUtil
@@ -32,6 +35,26 @@ abstract class ActivityGuardClassTask : BaseTask() {
 
     @get:Input
     abstract val classMapping: MapProperty<String, String>
+
+    @get:Input
+    @get:Optional
+    abstract val whiteClassList: SetProperty<String>
+
+    @get:Input
+    @get:Optional
+    abstract val otherClassList: SetProperty<String>
+
+    @get:Input
+    @get:Optional
+    abstract val changePackageList: SetProperty<String>
+
+    @get:Input
+    @get:Optional
+    abstract val classNameCharPool: Property<String>
+
+    @get:Input
+    @get:Optional
+    abstract val dirNameCharPool: Property<String>
 
     private val actGuard: ActivityGuardExtension by lazy {
         project.extensions.getByType(ActivityGuardExtension::class.java)

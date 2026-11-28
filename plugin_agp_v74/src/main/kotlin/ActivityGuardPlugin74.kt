@@ -50,7 +50,14 @@ class ActivityGuardPlugin74{
                     variant.artifacts as ArtifactsImpl
                 }
                 println("activityGuard: start executed...")
+                project.logger.warn(
+                    "activityGuard: AGP 7.4–8.5 compatibility mode mutates aaptProguardFile/bundleResFiles in place. " +
+                        "Re-running assembleRelease/bundleRelease without 'clean' may skip ActivityGuardBundleTask " +
+                        "as UP-TO-DATE and miss manifest/proguard obfuscation. Run 'clean' before rebuilding or upgrade to AGP 8.7+."
+                )
                 val variantName = variant.name.capitalized()
+                // NOTICE: Legacy AGP 7.4–8.5 path intentionally left unchanged (in-place mutation).
+                // Incremental/rerun fix via AGP artifact toTransform is only implemented in plugin_agp_v87.
                 //bundle 资源
                 val bundleTask =
                     project.tasks.register<ActivityGuardBundleTask>("activityGuard${variantName}BundleTask")
