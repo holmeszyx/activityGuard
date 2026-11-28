@@ -5,7 +5,6 @@ import com.kotlin.model.ClassInfo
 import org.gradle.api.Project
 import util.ObfuscatorUtil
 import util.createDirAndFile
-import util.getClassDirAndName
 import util.mappingFileToMap
 import util.saveClassMappingFile
 import util.toPatterns
@@ -100,28 +99,10 @@ class HandleAaptProguardFile(
         if (obfuscatorName != null) {
             return obfuscatorName.obfuscatorClassName
         }
-        if (!className.contains("$")) {
-            return obfuscatorUtil.getObfuscatedClassName(className)
-        }
-        val targetPackage = resolveInnerClassTargetPackage(className, classMapping)
-        return obfuscatorUtil.getObfuscatedClassNameInPackage(className, targetPackage)
-    }
-
-    private fun resolveInnerClassTargetPackage(
-        className: String,
-        classMapping: LinkedHashMap<String, ClassInfo>
-    ): String {
-        var splitIndex = className.lastIndexOf('$')
-        while (splitIndex > 0) {
-            val prefix = className.substring(0, splitIndex)
-            val mappedPrefix = classMapping[prefix]
-            if (mappedPrefix != null) {
-                return getClassDirAndName(mappedPrefix.obfuscatorClassName, ".").first
-            }
-            splitIndex = className.lastIndexOf('$', splitIndex - 1)
-        }
-        val outerClass = className.substringBefore("$")
-        return getClassDirAndName(outerClass, ".").first
+        return obfuscatorUtil.getObfuscatedClassName(
+            originalName = className,
+            forceObfuscatePackage = ComponentClassScanner.isAnonymousClassName(className)
+        )
     }
 
     //白名单正则表达式

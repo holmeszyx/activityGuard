@@ -9,7 +9,9 @@ import java.util.jar.JarFile
 
 internal data class ComponentScanResult(
     val allClasses: Set<String>,
-    val targetClasses: Set<String>
+    val superClassMap: Map<String, String?>,
+    val targetClasses: Set<String>,
+    val anonymousClasses: Set<String>
 )
 
 internal class ComponentClassScanner(
@@ -17,10 +19,17 @@ internal class ComponentClassScanner(
     private val directories: List<File>
 ) {
 
+    private data class ScannedClassInfo(
+        val name: String,
+        val superName: String?,
+        val isAnonymous: Boolean
+    )
+
     fun scan(): ComponentScanResult {
         val superClassMap = LinkedHashMap<String, String?>()
-        jarFiles.forEach { scanJar(it, superClassMap) }
-        directories.forEach { scanDirectory(it, superClassMap) }
+        val detectedAnonymous = hashSetOf<String>()
+        jarFiles.forEach { scanJar(it, superClassMap, detectedAnonymous) }
+        directories.forEach { scanDirectory(it, superClassMap, detectedAnonymous) }
 
         val cache = hashMapOf<String, Boolean>()
         val targetClasses = superClassMap.keys
@@ -31,19 +40,32 @@ internal class ComponentClassScanner(
             .sortedWith(compareBy<String>({ it.count { ch -> ch == '$' } }, { it }))
             .toCollection(LinkedHashSet())
 
+        val anonymousClasses = targetClasses
+            .filterTo(linkedSetOf()) { className ->
+                detectedAnonymous.contains(className) || isAnonymousClassName(className)
+            }
+
         return ComponentScanResult(
             allClasses = superClassMap.keys,
-            targetClasses = targetClasses
+            superClassMap = superClassMap,
+            targetClasses = targetClasses,
+            anonymousClasses = anonymousClasses
         )
     }
 
-    private fun scanJar(inputJar: File, superClassMap: MutableMap<String, String?>) {
+    private fun scanJar(
+        inputJar: File,
+        superClassMap: MutableMap<String, String?>,
+        detectedAnonymous: MutableSet<String>
+    ) {
         JarFile(inputJar).use { jarFile ->
             jarFile.entries().iterator().forEach { jarEntry ->
                 if (!jarEntry.isDirectory && jarEntry.name.endsWith(".class")) {
                     jarFile.getInputStream(jarEntry).use { inputStream ->
-                        readClassInfo(inputStream)?.also { (name, superName) ->
-                            superClassMap.putIfAbsent(name, superName)
+                        readClassInfo(inputStream)?.also { info ->
+                            if (superClassMap.putIfAbsent(info.name, info.superName) == null && info.isAnonymous) {
+                                detectedAnonymous.add(info.name)
+                            }
                         }
                     }
                 }
@@ -51,21 +73,29 @@ internal class ComponentClassScanner(
         }
     }
 
-    private fun scanDirectory(inputDir: File, superClassMap: MutableMap<String, String?>) {
+    private fun scanDirectory(
+        inputDir: File,
+        superClassMap: MutableMap<String, String?>,
+        detectedAnonymous: MutableSet<String>
+    ) {
         inputDir.walkTopDown().forEach { file ->
             if (file.isFile && file.extension == "class") {
                 file.inputStream().use { inputStream ->
-                    readClassInfo(inputStream)?.also { (name, superName) ->
-                        superClassMap.putIfAbsent(name, superName)
+                    readClassInfo(inputStream)?.also { info ->
+                        if (superClassMap.putIfAbsent(info.name, info.superName) == null && info.isAnonymous) {
+                            detectedAnonymous.add(info.name)
+                        }
                     }
                 }
             }
         }
     }
 
-    private fun readClassInfo(inputStream: InputStream): Pair<String, String?>? {
+    private fun readClassInfo(inputStream: InputStream): ScannedClassInfo? {
         var className: String? = null
         var superName: String? = null
+        var hasOuterClass = false
+        var isSelfAnonymousInner = false
         ClassReader(inputStream).accept(object : ClassVisitor(Opcodes.ASM9) {
             override fun visit(
                 version: Int,
@@ -78,8 +108,28 @@ internal class ComponentClassScanner(
                 className = name
                 superName = superNameValue
             }
+
+            override fun visitOuterClass(owner: String?, name: String?, descriptor: String?) {
+                hasOuterClass = true
+            }
+
+            override fun visitInnerClass(
+                name: String?,
+                outerName: String?,
+                innerName: String?,
+                access: Int
+            ) {
+                if (name != null && name == className && innerName == null) {
+                    isSelfAnonymousInner = true
+                }
+            }
         }, ClassReader.SKIP_CODE or ClassReader.SKIP_DEBUG or ClassReader.SKIP_FRAMES)
-        return className?.let { it to superName }
+
+        val resolvedName = className ?: return null
+        val isAnonymous = isSelfAnonymousInner
+                || hasOuterClass
+                || isAnonymousClassName(resolvedName)
+        return ScannedClassInfo(resolvedName, superName, isAnonymous)
     }
 
     private fun isTargetSubclass(
@@ -132,6 +182,14 @@ internal class ComponentClassScanner(
 
         fun isOfficialPackage(className: String): Boolean {
             return officialPackagePrefixes.any { className.startsWith(it) }
+        }
+
+        fun isAnonymousClassName(className: String): Boolean {
+            if (!className.contains("$")) {
+                return false
+            }
+            val suffix = className.substringAfterLast('$')
+            return suffix.isNotEmpty() && suffix.all { it.isDigit() }
         }
     }
 }

@@ -37,10 +37,6 @@ class HandleClassFile(
         actGuard.whiteClassList.toPatterns()
     }
 
-    private val obfuscatorPatterns by lazy {
-        actGuard.otherClassList.toPatterns()
-    }
-
     private lateinit var obfuscatorUtil: ObfuscatorUtil
 
     /**
@@ -50,7 +46,13 @@ class HandleClassFile(
         println("----------" + outputFile.absolutePath)
         obfuscatorUtil = obfuscator
         obfuscatorUtil.initMap(classMapping)
-        appendComponentClassMapping()
+        val scanResult = appendComponentClassMapping()
+        val accessPlan = CrossPackageAccessAnalyzer(
+            jarFiles = allJars.map { it.asFile },
+            directories = allDirectories.map { it.asFile },
+            classMapping = classMapping,
+            superClassMap = scanResult.superClassMap
+        ).analyze()
         val asmReMapper = AsmReMapper(classMapping, actGuard, obfuscatorUtil)
         val jarOutputStream = JarOutputStream(
             BufferedOutputStream(
@@ -61,17 +63,17 @@ class HandleClassFile(
         )
         // 处理 JAR 文件
         allJars.forEach { file ->
-            processJarWithASM(file.asFile, jarOutputStream, asmReMapper)
+            processJarWithASM(file.asFile, jarOutputStream, asmReMapper, accessPlan)
         }
 
         // 处理目录
         allDirectories.forEach { dir ->
-            processDirectoryWithASM(dir.asFile, jarOutputStream, asmReMapper)
+            processDirectoryWithASM(dir.asFile, jarOutputStream, asmReMapper, accessPlan)
         }
         jarOutputStream.close()
     }
 
-    private fun appendComponentClassMapping() {
+    private fun appendComponentClassMapping(): ComponentScanResult {
         val scanner = ComponentClassScanner(
             allJars.map { it.asFile },
             allDirectories.map { it.asFile }
@@ -85,8 +87,13 @@ class HandleClassFile(
             ) {
                 return@forEach
             }
-            classMapping[className] = obfuscateScannedClass(className, scanResult.allClasses)
+            val isAnonymous = scanResult.anonymousClasses.contains(className)
+            classMapping[className] = obfuscatorUtil.getObfuscatedClassName(
+                originalName = className,
+                forceObfuscatePackage = isAnonymous
+            )
         }
+        return scanResult
     }
 
     private fun isWhitelisted(className: String): Boolean {
@@ -106,39 +113,6 @@ class HandleClassFile(
             }
         }
         return false
-    }
-
-    private fun obfuscateScannedClass(className: String, allClasses: Set<String>): String {
-        if (!className.contains("$")) {
-            return obfuscatorUtil.getObfuscatedClassName(className)
-        }
-        val targetPackage = resolveInnerClassTargetPackage(className, allClasses)
-        return obfuscatorUtil.getObfuscatedClassNameInPackage(className, targetPackage)
-    }
-
-    private fun resolveInnerClassTargetPackage(className: String, allClasses: Set<String>): String {
-        var splitIndex = className.lastIndexOf('$')
-        while (splitIndex > 0) {
-            val prefix = className.substring(0, splitIndex)
-            val mappedPrefix = classMapping[prefix]
-            if (mappedPrefix != null) {
-                return getClassDirAndName(mappedPrefix, "/").first
-            }
-            splitIndex = className.lastIndexOf('$', splitIndex - 1)
-        }
-
-        val outerClass = className.substringBefore("$")
-        if (allClasses.contains(outerClass)
-            && !ComponentClassScanner.isOfficialPackage(outerClass)
-            && !inRegex(whitePatterns, outerClass)
-            && inRegex(obfuscatorPatterns, outerClass)
-        ) {
-            val mappedOuter = obfuscatorUtil.getObfuscatedClassName(outerClass)
-            classMapping[outerClass] = mappedOuter
-            return getClassDirAndName(mappedOuter, "/").first
-        }
-
-        return getClassDirAndName(outerClass, "/").first
     }
 
     private fun JarOutputStream.writeEntity(name: String, inputStream: InputStream) {
@@ -165,7 +139,8 @@ class HandleClassFile(
     private fun processJarWithASM(
         inputJar: File,
         jarOutput: JarOutputStream,
-        asmReMapper: AsmReMapper
+        asmReMapper: AsmReMapper,
+        accessPlan: CrossPackageAccessPlan
     ) {
         val jarFile = JarFile(inputJar)
         jarFile.entries().iterator().forEach { jarEntry ->
@@ -177,7 +152,8 @@ class HandleClassFile(
                     val classWriter = ClassWriter(ClassWriter.COMPUTE_MAXS)
                     val classVisitor = MyClassRemapper(
                         classWriter,
-                        asmReMapper
+                        asmReMapper,
+                        accessPlan
                     )
                     classReader.accept(classVisitor, ClassReader.EXPAND_FRAMES)
                     jarOutput.writeEntity(jarEntry.name, classWriter.toByteArray())
@@ -198,7 +174,8 @@ class HandleClassFile(
     private fun processDirectoryWithASM(
         inputDir: File,
         jarOutput: JarOutputStream,
-        asmReMapper: AsmReMapper
+        asmReMapper: AsmReMapper,
+        accessPlan: CrossPackageAccessPlan
     ) {
         inputDir.walkTopDown().forEach { file ->
             if (file.isFile && file.extension == "class") {
@@ -208,7 +185,8 @@ class HandleClassFile(
                     val classWriter = ClassWriter(ClassWriter.COMPUTE_MAXS)
                     val classVisitor = MyClassRemapper(
                         classWriter,
-                        asmReMapper
+                        asmReMapper,
+                        accessPlan
                     )
                     classReader.accept(classVisitor, ClassReader.EXPAND_FRAMES)
                     jarOutput.writeEntity(

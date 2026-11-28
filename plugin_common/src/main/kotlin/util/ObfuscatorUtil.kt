@@ -12,10 +12,6 @@ class ObfuscatorUtil(
     private val dirNameCharPool: String, //包名字符
     private val changePackageList: HashSet<String> = hashSetOf(),// 需要修改包名
 ) {
-//    private val split: String = "."
-//    private val dirNameCharPool = "abcdefghijklmnopqrstuvwxyz"
-//    private val classNameCharPool = "abcdefghijklmnopqrstuvwxyz0123456789"
-
 
     private val packagePattern by lazy {
         changePackageList.toPatterns()
@@ -25,10 +21,11 @@ class ObfuscatorUtil(
     var dirMapping = LinkedHashMap<String, String>()
         private set
 
-
-    //存在的混淆目录名称
+    // 存在的混淆目录名称
     private var dirValueSet = hashSetOf<String>()
 
+    // 匿名类等强制混淆包名时的目录缓存，避免污染未开启包名混淆的 dirMapping
+    private val obfuscatedPackageForDir = LinkedHashMap<String, String>()
 
     // 原目录名称为key  对应下的类名和混淆（不包含目录的
     private val dirAndClassList = LinkedHashMap<String, LinkedHashMap<String, String>>()
@@ -58,6 +55,9 @@ class ObfuscatorUtil(
             if (!it.key.contains("$")) {
                 dirMapping[dir] = obfuscatorDir
                 dirValueSet.add(obfuscatorDir)
+            } else if (obfuscatorDir.isNotEmpty() && obfuscatorDir != dir) {
+                obfuscatedPackageForDir.putIfAbsent(dir, obfuscatorDir)
+                dirValueSet.add(obfuscatorDir)
             }
         }
     }
@@ -76,6 +76,9 @@ class ObfuscatorUtil(
             if (!it.key.contains("$")) {
                 dirMapping[dir] = obfuscatorDir
                 dirValueSet.add(obfuscatorDir)
+            } else if (obfuscatorDir.isNotEmpty() && obfuscatorDir != dir) {
+                obfuscatedPackageForDir.putIfAbsent(dir, obfuscatorDir)
+                dirValueSet.add(obfuscatorDir)
             }
         }
     }
@@ -83,15 +86,22 @@ class ObfuscatorUtil(
     /**
      *  com.activityGuard.a to a.b
      */
-    fun getObfuscatedClassName(originalName: String): String {
+    fun getObfuscatedClassName(
+        originalName: String,
+        forceObfuscatePackage: Boolean = false
+    ): String {
         val (dir, name) = getObfClassDirAndName(originalName)
-        if (dir.isEmpty()) {
+        if (dir.isEmpty() && !forceObfuscatePackage) {
             return name
         }
-        val newDir = dirMapping[dir] ?: let {
-            val tem = generateDirName(dir, originalName)
-            addDirMappingItem(dir, tem)
-            tem
+        val newDir = if (forceObfuscatePackage) {
+            getOrGenerateObfuscatedDir(dir)
+        } else {
+            dirMapping[dir] ?: let {
+                val tem = generateDirName(dir, originalName)
+                addDirMappingItem(dir, tem)
+                tem
+            }
         }
         val newName = generateClassName(dir, newDir, name)
         dirAndClassList.getOrPut(dir) { linkedMapOf() }[name] = newName
@@ -102,21 +112,6 @@ class ObfuscatorUtil(
         }
     }
 
-    fun getObfuscatedClassNameInPackage(originalName: String, targetDir: String): String {
-        val (dir, name) = getObfClassDirAndName(originalName)
-        if (dir.isEmpty() && targetDir.isEmpty()) {
-            return name
-        }
-        val newName = generateClassName(dir, targetDir, name)
-        dirAndClassList.getOrPut(dir) { linkedMapOf() }[name] = newName
-        return if (targetDir.isNotEmpty()) {
-            "$targetDir$split$newName"
-        } else {
-            newName
-        }
-    }
-
-
     /**
      * 获取目录和类名
      */
@@ -124,18 +119,32 @@ class ObfuscatorUtil(
         return getClassDirAndName(name, split)
     }
 
-
     private var dirOffset = 0
+
+    private fun getOrGenerateObfuscatedDir(dir: String): String {
+        val existingMappedDir = dirMapping[dir]
+        if (!existingMappedDir.isNullOrEmpty() && existingMappedDir != dir) {
+            return existingMappedDir
+        }
+        val cachedObfDir = obfuscatedPackageForDir[dir]
+        if (!cachedObfDir.isNullOrEmpty()) {
+            return cachedObfDir
+        }
+        val newDir = getDirName(excludedDir = dir)
+        obfuscatedPackageForDir[dir] = newDir
+        dirValueSet.add(newDir)
+        return newDir
+    }
 
     private fun generateDirName(dir: String, originalName: String): String {
         // 满足规则 修改包名
         if (inRegex(packagePattern, originalName)) {
-            return getDirName()
+            return getDirName(excludedDir = dir)
         }
         return dir
     }
 
-    private fun getDirName(): String {
+    private fun getDirName(excludedDir: String? = null): String {
         while (true) {
             val dirName = generateName(
                 dirMapping.size + dirOffset,
@@ -143,7 +152,10 @@ class ObfuscatorUtil(
                 charset = dirNameCharPool
             )
             //存在混淆相同的名称
-            if (dirValueSet.contains(dirName)) {
+            if (dirValueSet.contains(dirName)
+                || dirName == excludedDir
+                || javaKeywords.contains(dirName)
+            ) {
                 dirOffset++
             } else {
                 return dirName
@@ -174,13 +186,11 @@ class ObfuscatorUtil(
         }
     }
 
-
     private fun addDirMappingItem(dir: String, tem: String) {
         dirMapping[dir] = tem
         dirValueSet.add(tem)
         dirAndClassList.getOrPut(dir) { linkedMapOf() }
     }
-
 
     private fun generateName(counter: Int, minLength: Int, charset: String): String {
         val sb = StringBuilder()
@@ -203,7 +213,15 @@ class ObfuscatorUtil(
         return sb.toString()
     }
 
+    companion object {
+        private val javaKeywords = setOf(
+            "abstract", "assert", "boolean", "break", "byte", "case", "catch", "char",
+            "class", "const", "continue", "default", "do", "double", "else", "enum",
+            "extends", "final", "finally", "float", "for", "goto", "if", "implements",
+            "import", "instanceof", "int", "interface", "long", "native", "new", "package",
+            "private", "protected", "public", "return", "short", "static", "strictfp",
+            "super", "switch", "synchronized", "this", "throw", "throws", "transient",
+            "try", "void", "volatile", "while", "true", "false", "null"
+        )
+    }
 }
-
-
-
