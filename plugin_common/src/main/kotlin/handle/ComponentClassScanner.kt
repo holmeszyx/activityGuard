@@ -7,21 +7,34 @@ import java.io.File
 import java.io.InputStream
 import java.util.jar.JarFile
 
-internal class WorkerClassScanner(
+internal data class ComponentScanResult(
+    val allClasses: Set<String>,
+    val targetClasses: Set<String>
+)
+
+internal class ComponentClassScanner(
     private val jarFiles: List<File>,
     private val directories: List<File>
 ) {
 
-    fun findWorkerClasses(): Set<String> {
+    fun scan(): ComponentScanResult {
         val superClassMap = LinkedHashMap<String, String?>()
         jarFiles.forEach { scanJar(it, superClassMap) }
         directories.forEach { scanDirectory(it, superClassMap) }
 
         val cache = hashMapOf<String, Boolean>()
-        return superClassMap.keys.filterTo(linkedSetOf()) { className ->
-            !isOfficialPackage(className) &&
-                    isWorkerSubclass(className, superClassMap, cache, hashSetOf())
-        }
+        val targetClasses = superClassMap.keys
+            .filter { className ->
+                !isOfficialPackage(className) &&
+                        isTargetSubclass(className, superClassMap, cache, hashSetOf())
+            }
+            .sortedWith(compareBy<String>({ it.count { ch -> ch == '$' } }, { it }))
+            .toCollection(LinkedHashSet())
+
+        return ComponentScanResult(
+            allClasses = superClassMap.keys,
+            targetClasses = targetClasses
+        )
     }
 
     private fun scanJar(inputJar: File, superClassMap: MutableMap<String, String?>) {
@@ -69,25 +82,25 @@ internal class WorkerClassScanner(
         return className?.let { it to superName }
     }
 
-    private fun isWorkerSubclass(
+    private fun isTargetSubclass(
         className: String,
         superClassMap: Map<String, String?>,
         cache: MutableMap<String, Boolean>,
         visiting: MutableSet<String>
     ): Boolean {
-        cache[className]?.let { return it }
+        cache[className]?.let {
+            return it
+        }
         if (!visiting.add(className)) {
             return false
         }
 
-        val result = when {
-            className == listenableWorkerClassName -> true
-            className.startsWith(androidxWorkPrefix) && className.endsWith("Worker") -> true
-            else -> {
-                val superName = superClassMap[className]
-                !superName.isNullOrEmpty() &&
-                        isWorkerSubclass(superName, superClassMap, cache, visiting)
-            }
+        val result = if (isTargetBaseClass(className)) {
+            true
+        } else {
+            val superName = superClassMap[className]
+            !superName.isNullOrEmpty() &&
+                    isTargetSubclass(superName, superClassMap, cache, visiting)
         }
 
         visiting.remove(className)
@@ -95,9 +108,22 @@ internal class WorkerClassScanner(
         return result
     }
 
+    private fun isTargetBaseClass(className: String): Boolean {
+        return className == listenableWorkerClassName
+                || (className.startsWith(androidxWorkPrefix) && className.endsWith("Worker"))
+                || broadcastReceiverBaseClasses.contains(className)
+    }
+
     companion object {
         private const val listenableWorkerClassName = "androidx/work/ListenableWorker"
         private const val androidxWorkPrefix = "androidx/work/"
+        private val broadcastReceiverBaseClasses = setOf(
+            "android/content/BroadcastReceiver",
+            "android/appwidget/AppWidgetProvider",
+            "android/app/admin/DeviceAdminReceiver",
+            "android/app/admin/DelegatedAdminReceiver",
+            "android/service/restrictions/RestrictionsReceiver"
+        )
         private val officialPackagePrefixes = listOf(
             "androidx/",
             "android/",

@@ -147,17 +147,19 @@ fun fileToClassMappingMap(
                     parts[0] to parts[1]
                 }
                 hashMap[original] = obfuscated
-                //兼容butterKnife
-                hashMap[original + "_ViewBinding"] = obfuscated + "_ViewBinding"
-                //兼容hit
-                val split = if (isReplace) "/" else "."
-                val (dir, name) = getClassDirAndName(original, split)
-                val (obfuscatedDir, obfuscatedName) = getClassDirAndName(obfuscated, split)
-                if (dir.isNotEmpty()) {
-                    hashMap[dir + split + "Hilt_" + name] =
-                        obfuscatedDir + split + "Hilt_" + obfuscatedName
-                } else {
-                    hashMap["Hilt_$name"] = "Hilt_$obfuscatedName"
+                if (!original.contains("$")) {
+                    //兼容butterKnife
+                    hashMap[original + "_ViewBinding"] = obfuscated + "_ViewBinding"
+                    //兼容hit
+                    val split = if (isReplace) "/" else "."
+                    val (dir, name) = getClassDirAndName(original, split)
+                    val (obfuscatedDir, obfuscatedName) = getClassDirAndName(obfuscated, split)
+                    if (dir.isNotEmpty()) {
+                        hashMap[dir + split + "Hilt_" + name] =
+                            obfuscatedDir + split + "Hilt_" + obfuscatedName
+                    } else {
+                        hashMap["Hilt_$name"] = "Hilt_$obfuscatedName"
+                    }
                 }
             }
         }
@@ -179,8 +181,9 @@ fun fileToClassMappingMap(
 }
 
 fun HashSet<String>.toPatterns(): List<Regex> {
-  return  this.map { pattern ->
+    return this.map { pattern ->
         pattern
+            .replace("$", "\\$")
             .replace("*", ".*") // 将 '*' 替换为 '.*'（匹配零个或多个字符）
             .replace("?", ".?") // 将 '?' 替换为 '.?'（匹配零个或一个字符）
             .replace("+", ".+") // 将 '+' 替换为 '.+'（匹配一个或多个字符）

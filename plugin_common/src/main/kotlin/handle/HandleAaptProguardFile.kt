@@ -5,8 +5,10 @@ import com.kotlin.model.ClassInfo
 import org.gradle.api.Project
 import util.ObfuscatorUtil
 import util.createDirAndFile
+import util.getClassDirAndName
 import util.mappingFileToMap
 import util.saveClassMappingFile
+import util.toPatterns
 import java.io.File
 
 /**
@@ -19,7 +21,6 @@ class HandleAaptProguardFile(
     private val dirFile: File,
     private val actGuard: ActivityGuardExtension
 ) {
-
 
     private val obfuscatorUtil by lazy {
         ObfuscatorUtil(
@@ -56,22 +57,25 @@ class HandleAaptProguardFile(
         val (classMapping, dirMapping) = mappingFileToMap(mappingFile)
         obfuscatorUtil.initMap(classMapping, dirMapping)
 
-        val classRegex = Regex("-keep class ([\\w\\.]+) \\{")
+        val classRegex = Regex("-keep class ([\\w\\.\\$]+) \\{")
+        val extractedClasses = linkedSetOf<String>()
         proguardFile.readLines().forEach { line ->
             val matchResult = classRegex.find(line)
             if (matchResult != null) {
-                val className = matchResult.groupValues[1]
-                aaptClassNames.add(className)
-                val obfuscatorClassName = obfuscatorClassName(className, classMapping)
-                if (obfuscatorClassName != className) {
-                    classMapping[className] = ClassInfo(obfuscatorClassName, false)
-                }
+                extractedClasses.add(matchResult.groupValues[1])
+            }
+        }
+        val (innerClasses, topLevelClasses) = extractedClasses.partition { it.contains("$") }
+        (topLevelClasses + innerClasses.sortedBy { it.count { ch -> ch == '$' } }).forEach { className ->
+            aaptClassNames.add(className)
+            val obfuscatorClassName = obfuscatorClassName(className, classMapping)
+            if (obfuscatorClassName != className) {
+                classMapping[className] = ClassInfo(obfuscatorClassName, false)
             }
         }
         //过滤白名单
         val mapping = classMapping.filter { !inWhiteList(it.key) } as LinkedHashMap
         return mapping to dirMapping
-
     }
 
     /**
@@ -96,21 +100,34 @@ class HandleAaptProguardFile(
         if (obfuscatorName != null) {
             return obfuscatorName.obfuscatorClassName
         }
-        return obfuscatorUtil.getObfuscatedClassName(className)
+        if (!className.contains("$")) {
+            return obfuscatorUtil.getObfuscatedClassName(className)
+        }
+        val targetPackage = resolveInnerClassTargetPackage(className, classMapping)
+        return obfuscatorUtil.getObfuscatedClassNameInPackage(className, targetPackage)
     }
 
+    private fun resolveInnerClassTargetPackage(
+        className: String,
+        classMapping: LinkedHashMap<String, ClassInfo>
+    ): String {
+        var splitIndex = className.lastIndexOf('$')
+        while (splitIndex > 0) {
+            val prefix = className.substring(0, splitIndex)
+            val mappedPrefix = classMapping[prefix]
+            if (mappedPrefix != null) {
+                return getClassDirAndName(mappedPrefix.obfuscatorClassName, ".").first
+            }
+            splitIndex = className.lastIndexOf('$', splitIndex - 1)
+        }
+        val outerClass = className.substringBefore("$")
+        return getClassDirAndName(outerClass, ".").first
+    }
 
     //白名单正则表达式
     private val regexPatterns by lazy {
-        actGuard.whiteClassList.map { pattern ->
-            pattern
-                .replace("*", ".*") // 将 '*' 替换为 '.*'（匹配零个或多个字符）
-                .replace("?", ".?") // 将 '?' 替换为 '.?'（匹配零个或一个字符）
-                .replace("+", ".+") // 将 '+' 替换为 '.+'（匹配一个或多个字符）
-                .toRegex() // 将其转换为正则表达式
-        }
+        actGuard.whiteClassList.toPatterns()
     }
-
 
     /**
      * 是否在白名单中
@@ -125,7 +142,6 @@ class HandleAaptProguardFile(
                 || className.startsWith("android.")
                 || className.startsWith("com.google."))
     }
-
 
     fun replaceProguardFile(
         classMapping: Map<String, ClassInfo>,

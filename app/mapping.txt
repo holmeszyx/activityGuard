@@ -2,3 +2,17 @@ dir mapping:
 com.activityGuard.confuseapp -》 ca
 com.ndk.model1 -》 com.ndk.model1
 com.activityGuard.view -》 g0
+
+
+
+class mapping:
+com.activityGuard.confuseapp.TestWorker -> ca.p
+com.activityGuard.confuseapp.TestWorker2 -> ca.q
+com.activityGuard.confuseapp.MainActivity -> ca.a
+com.activityGuard.confuseapp.MainActivity1 -> ca.b
+com.activityGuard.confuseapp.MainActivity2 -> ca.c
+com.activityGuard.confuseapp.MyApp -> ca.d
+com.activityGuard.confuseapp.MyService -> ca.e
+com.ndk.model1.ModelActivity1 -> com.ndk.model1.a
+com.ndk.model1.ModelActivity2 -> com.ndk.model1.b
+com.activityGuard.view.PlayView -> g0.a

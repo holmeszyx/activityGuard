@@ -32,6 +32,11 @@ plugins {
 //
 //}
 
+//actGuard {
+//    //是否开启
+//    isEnable = true
+//}
+
 android {
 
     splits {
@@ -84,6 +89,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            signingConfig = signingConfigs.getByName("release")
         }
     }
     flavorDimensions += "version"

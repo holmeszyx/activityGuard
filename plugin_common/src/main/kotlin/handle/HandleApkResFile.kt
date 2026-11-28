@@ -57,6 +57,7 @@ object HandleApkResFile {
                         "service" to "name",
                         "application" to "name",
                         "provider" to "name",
+                        "receiver" to "name",
                     ).forEach {
                         newXmlNode =
                             changeXmlNodeAttribute(newXmlNode, it.key, it.value, classMapping)

@@ -33,6 +33,13 @@ class ObfuscatorUtil(
     // 原目录名称为key  对应下的类名和混淆（不包含目录的
     private val dirAndClassList = LinkedHashMap<String, LinkedHashMap<String, String>>()
 
+    private val usedClassNamesByTargetDir = LinkedHashMap<String, HashSet<String>>()
+
+    private val existingClassNames = hashSetOf<String>()
+
+    fun addExistingClassNames(classNames: Collection<String>) {
+        existingClassNames.addAll(classNames)
+    }
 
     /**
      * xml 获取混淆类名使用
@@ -47,8 +54,11 @@ class ObfuscatorUtil(
             val (dir, name) = getObfClassDirAndName(it.key)
             val (obfuscatorDir, obfuscatorName) = getObfClassDirAndName(it.value.obfuscatorClassName)
             dirAndClassList.getOrPut(dir) { LinkedHashMap() }[name] = obfuscatorName
-            dirMapping[dir] = obfuscatorDir
-            dirValueSet.add(obfuscatorDir)
+            usedClassNamesByTargetDir.getOrPut(obfuscatorDir) { hashSetOf() }.add(obfuscatorName)
+            if (!it.key.contains("$")) {
+                dirMapping[dir] = obfuscatorDir
+                dirValueSet.add(obfuscatorDir)
+            }
         }
     }
 
@@ -62,8 +72,11 @@ class ObfuscatorUtil(
             val (dir, name) = getObfClassDirAndName(it.key)
             val (obfuscatorDir, obfuscatorName) = getObfClassDirAndName(it.value)
             dirAndClassList.getOrPut(dir) { LinkedHashMap() }[name] = obfuscatorName
-            dirMapping[dir] = obfuscatorDir
-            dirValueSet.add(obfuscatorDir)
+            usedClassNamesByTargetDir.getOrPut(obfuscatorDir) { hashSetOf() }.add(obfuscatorName)
+            if (!it.key.contains("$")) {
+                dirMapping[dir] = obfuscatorDir
+                dirValueSet.add(obfuscatorDir)
+            }
         }
     }
 
@@ -80,12 +93,26 @@ class ObfuscatorUtil(
             addDirMappingItem(dir, tem)
             tem
         }
-        val newName = generateClassName(dir, name)
+        val newName = generateClassName(dir, newDir, name)
         dirAndClassList.getOrPut(dir) { linkedMapOf() }[name] = newName
         return if (newDir.isNotEmpty()) {
             "$newDir$split$newName"
         } else {
-            "$newName"
+            newName
+        }
+    }
+
+    fun getObfuscatedClassNameInPackage(originalName: String, targetDir: String): String {
+        val (dir, name) = getObfClassDirAndName(originalName)
+        if (dir.isEmpty() && targetDir.isEmpty()) {
+            return name
+        }
+        val newName = generateClassName(dir, targetDir, name)
+        dirAndClassList.getOrPut(dir) { linkedMapOf() }[name] = newName
+        return if (targetDir.isNotEmpty()) {
+            "$targetDir$split$newName"
+        } else {
+            newName
         }
     }
 
@@ -124,14 +151,26 @@ class ObfuscatorUtil(
         }
     }
 
-    private fun generateClassName(dir: String, name: String): String {
+    private fun generateClassName(dir: String, targetDir: String, name: String): String {
         val nameMap = dirAndClassList.getOrPut(dir) { linkedMapOf() }
         val obName = nameMap[name]
         if (obName != null) {
             return obName
-        } else {
-            val size = nameMap.size
-            return generateName(size, minLength = 1, charset = classNameCharPool)
+        }
+        val usedNames = usedClassNamesByTargetDir.getOrPut(targetDir) { hashSetOf() }
+        var counter = maxOf(nameMap.size, usedNames.size)
+        while (true) {
+            val candidate = generateName(counter, minLength = 1, charset = classNameCharPool)
+            val fullCandidate = if (targetDir.isNotEmpty()) {
+                "$targetDir$split$candidate"
+            } else {
+                candidate
+            }
+            if (!usedNames.contains(candidate) && !existingClassNames.contains(fullCandidate)) {
+                usedNames.add(candidate)
+                return candidate
+            }
+            counter++
         }
     }
 
