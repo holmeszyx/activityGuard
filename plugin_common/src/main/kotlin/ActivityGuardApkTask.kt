@@ -23,6 +23,7 @@ import org.gradle.api.tasks.InputDirectory
 import org.gradle.api.tasks.InputFile
 import org.gradle.api.tasks.Internal
 import org.gradle.api.tasks.Nested
+import org.gradle.api.tasks.Optional
 import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
@@ -56,13 +57,18 @@ import javax.inject.Inject
     @get:OutputDirectory
     abstract val outputProcessedRes: DirectoryProperty
 
+    @get:Input
+    @get:Optional
+    abstract val isProtoFormat: Property<Boolean>
+
     @get:Internal
     abstract val transformationRequest: Property<ArtifactTransformationRequest<ActivityGuardApkTask>>
 
     @TaskAction
     fun taskAction() {
+        val protoFormat = isProtoFormat.getOrElse(false)
         println(
-            "activityGuard:ActivityGuardApkTask----" + inputProcessedRes.get().asFile.absolutePath +
+            "activityGuard:ActivityGuardApkTask(proto=$protoFormat)----" + inputProcessedRes.get().asFile.absolutePath +
                     " \nout " + outputProcessedRes.get().asFile.absolutePath
         )
         transformationRequest.get().submit(
@@ -72,7 +78,10 @@ import javax.inject.Inject
         ) { builtArtifact: BuiltArtifact, outputLocation: Directory, param: WorkItemParameters ->
             val inputFile = File(builtArtifact.outputFile)
             param.classMapping.set(classMapping.get())
-            param.aapt2ServiceKey.set(aapt2.registerAaptService())
+            param.isProtoFormat.set(protoFormat)
+            if (!protoFormat) {
+                param.aapt2ServiceKey.set(aapt2.registerAaptService())
+            }
             param.inputApkFile.set(inputFile)
             param.outputApkFile.set(File(outputLocation.asFile, inputFile.name))
             param.temProtoFile.set(File(temDirectory.get().asFile, inputFile.name))
@@ -87,6 +96,7 @@ interface WorkItemParameters : WorkParameters, Serializable {
     val temProtoFile: RegularFileProperty
     val aapt2ServiceKey: Property<Aapt2DaemonServiceKey>
     val classMapping: MapProperty<String, String>
+    val isProtoFormat: Property<Boolean>
 }
 
 
@@ -94,15 +104,24 @@ abstract class WorkItem @Inject constructor() :
     WorkAction<WorkItemParameters> {
     private val logger = Logging.getLogger(ActivityGuardApkTask::class.java)
     override fun execute() {
-        parameters.outputApkFile.get().asFile.delete()
-        parameters.inputApkFile.asFile.get().copyTo(
-            parameters.outputApkFile.get().asFile
-        )
-        val classMapping = parameters.classMapping.get()
-        val aapt2ServiceKey = parameters.aapt2ServiceKey.get()
+        val outputApkFile = parameters.outputApkFile.get()
         val inputApkFile = parameters.inputApkFile.get()
         val temProtoFile = parameters.temProtoFile.get()
-        val outputApkFile = parameters.outputApkFile.get()
+        val classMapping = parameters.classMapping.get()
+        outputApkFile.asFile.delete()
+
+        if (parameters.isProtoFormat.getOrElse(false)) {
+            temProtoFile.asFile.parentFile?.mkdirs()
+            inputApkFile.asFile.copyTo(temProtoFile.asFile, overwrite = true)
+            obfuscatorRes(temProtoFile.asFile, classMapping.mapValues {
+                ClassInfo(it.value, true)
+            })
+            temProtoFile.asFile.copyTo(outputApkFile.asFile, overwrite = true)
+            return
+        }
+
+        inputApkFile.asFile.copyTo(outputApkFile.asFile)
+        val aapt2ServiceKey = parameters.aapt2ServiceKey.get()
         //apk to bundle
         getAaptDaemon(aapt2ServiceKey).use {
             it.convert(

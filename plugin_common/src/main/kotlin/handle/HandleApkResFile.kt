@@ -29,11 +29,12 @@ object HandleApkResFile {
         val dirName = inputFile.parentFile.absolutePath + "/bundleRes" + inputFile.name
         File(dirName).also {
             if (it.exists()) {
-                it.delete()
+                it.deleteRecursively()
             }
         }
         val bundleZip = ZipFile(inputFile)
         bundleZip.entries().asSequence().forEach { zipEntry ->
+            if (zipEntry.isDirectory) return@forEach
             val path = zipEntry.name
             when {
                 path == "resources.pb" -> {
@@ -43,7 +44,7 @@ object HandleApkResFile {
                     }
                 }
 
-                path.startsWith("res/layout") -> {
+                path.startsWith("res/layout") && path.endsWith(".xml") -> {
                     val xmlNode = changeLayoutXmlName(bundleZip, path.toString(), classMapping)
                     createDirAndFile(dirName, path.toString()).outputStream()
                         .use { xmlNode.writeTo(it) }

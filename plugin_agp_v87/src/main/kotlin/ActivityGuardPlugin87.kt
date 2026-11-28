@@ -66,6 +66,16 @@ class ActivityGuardPlugin87 {
 
                 }
                 //apk 资源
+                // AGP 8.7+ 开启 isShrinkResources 时，LinkApplicationAndroidResourcesTask 不再输出
+                // LINKED_RESOURCES_BINARY_FORMAT，而是输出 proto 格式经 R8/ShrinkResourcesNewShrinkerTask
+                // 产出的 SHRUNK_RESOURCES_PROTO_FORMAT，再由 ConvertShrunkResourcesToBinaryTask 转为 binary
+                // (AGP 8.10+ 的 AAB PerModuleBundleTask 也直接消费 SHRUNK_RESOURCES_PROTO_FORMAT)
+                val isShrinkResources = variant.shrinkResources
+                val targetResArtifact = if (isShrinkResources) {
+                    InternalArtifactType.SHRUNK_RESOURCES_PROTO_FORMAT
+                } else {
+                    InternalArtifactType.LINKED_RESOURCES_BINARY_FORMAT
+                }
                 val apkTask =
                     project.tasks.register<ActivityGuardApkTask>("activityGuard${variantName}ApkTask")
 
@@ -83,11 +93,12 @@ class ActivityGuardPlugin87 {
                     request,
                     "toTransformMany",
                     parameterTypes = listOf("ArtifactTypeT"),
-                    InternalArtifactType.LINKED_RESOURCES_BINARY_FORMAT
+                    targetResArtifact
                 ) as ArtifactTransformationRequest<ActivityGuardApkTask>
 
                 apkTask.configure {
                     buildAapt2Input(project,it.aapt2,apkTask)
+                    it.isProtoFormat.set(isShrinkResources)
                     project.layout.buildDirectory.dir(
                         "intermediates/activityGuardApkResTask/$variantName"
                     ).also { dir ->
