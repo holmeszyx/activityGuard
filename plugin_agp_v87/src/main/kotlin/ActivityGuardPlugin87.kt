@@ -98,7 +98,7 @@ class ActivityGuardPlugin87 {
 
                 apkTask.configure {
                     buildAapt2Input(project,it.aapt2,apkTask)
-                    it.isProtoFormat.set(isShrinkResources)
+                    it.protoFormat.set(isShrinkResources)
                     project.layout.buildDirectory.dir(
                         "intermediates/activityGuardApkResTask/$variantName"
                     ).also { dir ->

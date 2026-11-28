@@ -59,16 +59,16 @@ import javax.inject.Inject
 
     @get:Input
     @get:Optional
-    abstract val isProtoFormat: Property<Boolean>
+    abstract val protoFormat: Property<Boolean>
 
     @get:Internal
     abstract val transformationRequest: Property<ArtifactTransformationRequest<ActivityGuardApkTask>>
 
     @TaskAction
     fun taskAction() {
-        val protoFormat = isProtoFormat.getOrElse(false)
+        val useProtoFormat = protoFormat.getOrElse(false)
         println(
-            "activityGuard:ActivityGuardApkTask(proto=$protoFormat)----" + inputProcessedRes.get().asFile.absolutePath +
+            "activityGuard:ActivityGuardApkTask(proto=$useProtoFormat)----" + inputProcessedRes.get().asFile.absolutePath +
                     " \nout " + outputProcessedRes.get().asFile.absolutePath
         )
         transformationRequest.get().submit(
@@ -78,8 +78,8 @@ import javax.inject.Inject
         ) { builtArtifact: BuiltArtifact, outputLocation: Directory, param: WorkItemParameters ->
             val inputFile = File(builtArtifact.outputFile)
             param.classMapping.set(classMapping.get())
-            param.isProtoFormat.set(protoFormat)
-            if (!protoFormat) {
+            param.protoFormat.set(useProtoFormat)
+            if (!useProtoFormat) {
                 param.aapt2ServiceKey.set(aapt2.registerAaptService())
             }
             param.inputApkFile.set(inputFile)
@@ -96,7 +96,7 @@ interface WorkItemParameters : WorkParameters, Serializable {
     val temProtoFile: RegularFileProperty
     val aapt2ServiceKey: Property<Aapt2DaemonServiceKey>
     val classMapping: MapProperty<String, String>
-    val isProtoFormat: Property<Boolean>
+    val protoFormat: Property<Boolean>
 }
 
 
@@ -110,7 +110,7 @@ abstract class WorkItem @Inject constructor() :
         val classMapping = parameters.classMapping.get()
         outputApkFile.asFile.delete()
 
-        if (parameters.isProtoFormat.getOrElse(false)) {
+        if (parameters.protoFormat.getOrElse(false)) {
             temProtoFile.asFile.parentFile?.mkdirs()
             inputApkFile.asFile.copyTo(temProtoFile.asFile, overwrite = true)
             obfuscatorRes(temProtoFile.asFile, classMapping.mapValues {
